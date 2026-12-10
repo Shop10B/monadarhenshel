@@ -14,13 +14,15 @@ Collections used:
 Deploy the repository's `firestore.rules` file with Firebase CLI:
 
 ```bash
-firebase deploy --only firestore:rules
+firebase deploy --project monadar-henshel --only firestore:rules
 ```
 
 Before signing in to the admin page, assign the authenticated admin user's custom claim:
 
 ```bash
 # In a trusted environment with Firebase Admin SDK initialized:
+import { getAuth } from "firebase-admin/auth";
+
 await getAuth().setCustomUserClaims("USER_UID", { admin: true });
 ```
 
