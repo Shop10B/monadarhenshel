@@ -8,7 +8,7 @@ import {
   resetProducts,
   saveProduct,
   trackProductClick
-} from "./firebase-service.js?v=13";
+} from "./firebase-service.js?v=14";
 
 const phoneNumber = "919804626641";
 const fallbackImage = "assets/monadar-kitchen-hero.webp";
@@ -238,6 +238,17 @@ function categoryLabel(category) {
   return labels[currentLanguage]?.[category] || labels.bn[category] || category;
 }
 
+function safeCategory(category) {
+  return ["veg", "non-veg", "both"].includes(category) ? category : "veg";
+}
+
+function safeImageUrl(src) {
+  if (typeof src !== "string") return fallbackImage;
+  if (src.startsWith("assets/")) return src;
+  if (/^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=\r\n]+$/i.test(src)) return src;
+  return fallbackImage;
+}
+
 function orderUrl(product, quantity) {
   const name = productText(product, "name") || product.nameEn;
   const message =
@@ -289,20 +300,21 @@ function renderMenu() {
   shown.forEach((product) => {
     const images = (product.images || []).filter(Boolean).slice(0, 2);
     if (!images.length) images.push(fallbackImage);
+    const category = safeCategory(product.category);
 
     const card = document.createElement("article");
     card.className = "food-card";
     card.innerHTML = `
       <div class="food-images">
         ${images.map((src) => {
-          const imageSrc = optimizedImage(src);
-          return `<img src="${escapeAttr(imageSrc)}" alt="${escapeAttr(productText(product, "name"))}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${escapeAttr(fallbackForImage(imageSrc))}'" />`;
+          const imageSrc = safeImageUrl(optimizedImage(safeImageUrl(src)));
+          return `<img src="${escapeAttr(imageSrc)}" alt="${escapeAttr(productText(product, "name"))}" loading="lazy" decoding="async" />`;
         }).join("")}
       </div>
       <div class="food-body">
         <div class="food-topline">
           <h3>${escapeHtml(productText(product, "name"))}</h3>
-          <span class="badge ${product.category}">${categoryLabel(product.category)}</span>
+          <span class="badge ${category}">${escapeHtml(categoryLabel(category))}</span>
         </div>
         <p>${escapeHtml(productText(product, "description"))}</p>
         <p class="benefit"><strong>${escapeHtml(t("benefit"))}:</strong> ${escapeHtml(productText(product, "benefit"))}</p>
@@ -316,6 +328,14 @@ function renderMenu() {
         </div>
       </div>
     `;
+
+    card.querySelectorAll(".food-images img").forEach((image, index) => {
+      const imageSrc = safeImageUrl(optimizedImage(safeImageUrl(images[index])));
+      image.addEventListener("error", () => {
+        image.onerror = null;
+        image.src = fallbackForImage(imageSrc);
+      });
+    });
 
     const quantityInput = card.querySelector("input");
     const stepperButtons = card.querySelectorAll(".quantity-button");
@@ -434,17 +454,20 @@ function renderAdminList() {
 
   adminList.innerHTML = "";
   products.forEach((product) => {
+    const id = typeof product.id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(product.id) ? product.id : "";
+    if (!id) return;
+    const category = safeCategory(product.category);
     const row = document.createElement("article");
     row.className = "admin-item";
     row.innerHTML = `
       <div>
-        <h3>${escapeHtml(product.nameEn || product.nameBn)} <span class="badge ${product.category}">${categoryLabel(product.category)}</span></h3>
+        <h3>${escapeHtml(product.nameEn || product.nameBn)} <span class="badge ${category}">${escapeHtml(categoryLabel(category))}</span></h3>
         <p>${product.enabled ? "Visible today" : "Hidden"} | Clicks: ${Number(product.clicks || 0)}</p>
       </div>
       <div class="admin-actions">
-        <button type="button" data-action="toggle" data-id="${product.id}">${product.enabled ? "Disable" : "Enable"}</button>
-        <button type="button" data-action="edit" data-id="${product.id}">Edit</button>
-        <button type="button" class="danger" data-action="delete" data-id="${product.id}">Delete</button>
+        <button type="button" data-action="toggle" data-id="${escapeAttr(id)}">${product.enabled ? "Disable" : "Enable"}</button>
+        <button type="button" data-action="edit" data-id="${escapeAttr(id)}">Edit</button>
+        <button type="button" class="danger" data-action="delete" data-id="${escapeAttr(id)}">Delete</button>
       </div>
     `;
     adminList.append(row);

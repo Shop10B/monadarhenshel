@@ -1,0 +1,70 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null && request.auth.token.admin == true;
+    }
+
+    function validProductText(value) {
+      return value is string && value.size() <= 1000;
+    }
+
+    function validProductWrite() {
+      return request.resource.data.id is string &&
+        request.resource.data.id.size() > 0 &&
+        request.resource.data.id.size() <= 128 &&
+        request.resource.data.category in ['veg', 'non-veg', 'both'] &&
+        request.resource.data.enabled is bool &&
+        validProductText(request.resource.data.nameBn) &&
+        validProductText(request.resource.data.nameEn) &&
+        validProductText(request.resource.data.nameHi) &&
+        validProductText(request.resource.data.descriptionBn) &&
+        validProductText(request.resource.data.descriptionEn) &&
+        validProductText(request.resource.data.descriptionHi) &&
+        validProductText(request.resource.data.benefitBn) &&
+        validProductText(request.resource.data.benefitEn) &&
+        validProductText(request.resource.data.benefitHi) &&
+        request.resource.data.images is list &&
+        request.resource.data.images.size() <= 2 &&
+        request.resource.data.clicks is number &&
+        request.resource.data.clicks >= 0;
+    }
+
+    match /products/{productId} {
+      allow read: if true;
+      allow create, update: if isAdmin() &&
+        request.resource.data.id == productId &&
+        (
+          validProductWrite()
+          ||
+          (
+            request.resource.data.id == productId &&
+            request.resource.data.deleted is bool &&
+            request.resource.data.enabled is bool
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /productClicks/{productId} {
+      allow read: if true;
+      allow create: if
+        request.resource.data.productId == productId &&
+        request.resource.data.productId is string &&
+        request.resource.data.clicks == 1 &&
+        request.resource.data.lastClickedAt == request.time &&
+        request.resource.data.nameBn is string &&
+        request.resource.data.nameBn.size() <= 100 &&
+        request.resource.data.nameEn is string &&
+        request.resource.data.nameEn.size() <= 100;
+      allow update: if
+        request.resource.data.productId == resource.data.productId &&
+        request.resource.data.nameBn == resource.data.nameBn &&
+        request.resource.data.nameEn == resource.data.nameEn &&
+        request.resource.data.clicks == resource.data.clicks + 1 &&
+        request.resource.data.lastClickedAt == request.time;
+      allow delete: if isAdmin();
+    }
+  }
+}

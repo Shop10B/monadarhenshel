@@ -11,25 +11,20 @@ Collections used:
 - `products`
 - `productClicks`
 
-Suggested Firestore rule shape:
+Deploy the repository's `firestore.rules` file with Firebase CLI:
 
-```txt
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /products/{productId} {
-      allow read: if true;
-      allow write: if request.auth != null;
-    }
-
-    match /productClicks/{productId} {
-      allow read: if request.auth != null;
-      allow create, update: if true;
-      allow delete: if request.auth != null;
-    }
-  }
-}
+```bash
+firebase deploy --only firestore:rules
 ```
+
+Before signing in to the admin page, assign the authenticated admin user's custom claim:
+
+```bash
+# In a trusted environment with Firebase Admin SDK initialized:
+await getAuth().setCustomUserClaims("USER_UID", { admin: true });
+```
+
+After setting or changing an admin claim, sign out and sign in again (or force-refresh the ID token) so `admin == true` is present in the token.
 
 Until Firebase config is added, the public menu can use local browser storage, but admin login is disabled. This keeps admin credentials out of the public GitHub Pages code.
 
@@ -37,4 +32,5 @@ Security notes:
 
 - Never commit the admin password to this repository.
 - Use a strong Firebase Authentication password and rotate it if it was ever shared.
-- Keep Firestore write/delete rules restricted to authenticated users.
+- Only accounts with the `admin: true` custom claim may create, update, or delete products.
+- Product click writes are limited to incrementing the existing count by one; direct replacement or deletion is not allowed for anonymous users.

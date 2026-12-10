@@ -2,7 +2,6 @@ import { firebaseConfig } from "./firebase-config.js";
 
 const productKey = "monadar-henshel-products-v8";
 const clickKey = "monadar-henshel-clicks-v1";
-const authKey = "monadar-henshel-admin-auth";
 const hasFirebaseConfig = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.authDomain);
 
 let firebaseApi = null;
@@ -92,6 +91,53 @@ export async function initFirebase() {
   return firebaseApi;
 }
 
+function isValidProductId(id) {
+  return typeof id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(id);
+}
+
+function isValidCategory(category) {
+  return ["veg", "non-veg", "both"].includes(category);
+}
+
+function isValidImage(image) {
+  if (typeof image !== "string") return false;
+  return image.startsWith("assets/") ||
+    /^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=\r\n]+$/i.test(image);
+}
+
+async function requireAdmin(api) {
+  const user = api.auth?.currentUser;
+  if (!user) throw new Error("Administrator authentication is required.");
+  const token = await user.getIdTokenResult(true);
+  if (token.claims.admin !== true) throw new Error("Administrator privileges are required.");
+  return user;
+}
+
+function validateProduct(product) {
+  if (!product || typeof product !== "object") throw new Error("Invalid product.");
+  if (!isValidProductId(product.id)) throw new Error("Invalid product ID.");
+  if (!isValidCategory(product.category)) throw new Error("Invalid product category.");
+  if (typeof product.enabled !== "boolean") throw new Error("Invalid product status.");
+
+  const textFields = [
+    "nameBn", "nameEn", "nameHi",
+    "descriptionBn", "descriptionEn", "descriptionHi",
+    "benefitBn", "benefitEn", "benefitHi"
+  ];
+  for (const field of textFields) {
+    if (typeof product[field] !== "string" || product[field].length > 1000) {
+      throw new Error(`Invalid product field: ${field}.`);
+    }
+  }
+  if (!Array.isArray(product.images) || product.images.length > 2 ||
+      product.images.some((image) => !isValidImage(image))) {
+    throw new Error("Invalid product images.");
+  }
+  if (!Number.isFinite(product.clicks) || product.clicks < 0) {
+    throw new Error("Invalid product click count.");
+  }
+}
+
 function readLocal(key, fallback) {
   try {
     const saved = localStorage.getItem(key);
@@ -150,6 +196,8 @@ export async function saveProduct(product) {
     return nextProduct;
   }
 
+  await requireAdmin(api);
+  validateProduct(nextProduct);
   const { doc, setDoc } = api.storeModule;
   await setDoc(doc(api.db, "products", nextProduct.id), nextProduct, { merge: true });
   return nextProduct;
@@ -162,6 +210,8 @@ export async function deleteProduct(id) {
     return;
   }
 
+  await requireAdmin(api);
+  if (!isValidProductId(id)) throw new Error("Invalid product ID.");
   const { doc, setDoc } = api.storeModule;
   await setDoc(doc(api.db, "products", id), { id, deleted: true, enabled: false }, { merge: true });
 }
@@ -179,6 +229,7 @@ export async function trackProductClick(product) {
     return;
   }
 
+  if (!product || !isValidProductId(product.id)) return;
   try {
     const { doc, increment, serverTimestamp, setDoc } = api.storeModule;
     await setDoc(
@@ -225,25 +276,31 @@ export async function loginAdmin(email, password) {
 
   const { signInWithEmailAndPassword } = api.authModule;
   const credential = await signInWithEmailAndPassword(api.auth, email, password);
+  const token = await credential.user.getIdTokenResult(true);
+  if (token.claims.admin !== true) {
+    await api.authModule.signOut(api.auth);
+    throw new Error("This account does not have administrator privileges.");
+  }
   return credential.user;
 }
 
 export async function isAdminLoggedIn() {
   const api = await initFirebase();
-  if (!api) return sessionStorage.getItem(authKey) === "true";
+  if (!api) return false;
 
-  return new Promise((resolve) => {
-    const unsubscribe = api.authModule.onAuthStateChanged(api.auth, (user) => {
-      unsubscribe();
-      resolve(Boolean(user));
-    });
-  });
+  const user = api.auth.currentUser;
+  if (!user) return false;
+  try {
+    const token = await user.getIdTokenResult();
+    return token.claims.admin === true;
+  } catch {
+    return false;
+  }
 }
 
 export async function logoutAdmin() {
   const api = await initFirebase();
   if (!api) {
-    sessionStorage.removeItem(authKey);
     return;
   }
 
@@ -262,6 +319,7 @@ export async function resetProducts() {
     return;
   }
 
+  await requireAdmin(api);
   const { doc, setDoc } = api.storeModule;
   await Promise.all(defaultProducts.map((entry) => setDoc(doc(api.db, "products", entry.id), { ...entry, deleted: false }, { merge: true })));
 }
